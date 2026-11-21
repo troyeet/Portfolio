@@ -9,13 +9,14 @@
   const circle = Math.PI * 2;
   const clamp = value => Math.min(1, Math.max(0, value));
   const smooth = value => value * value * (3 - 2 * value);
-  let mode = 'light';
+  let mode = root.dataset.theme;
   let toggle;
   let wanted;
   let active;
 
   try {
-    if (localStorage.getItem(key) === 'dark') mode = 'dark';
+    const preference = localStorage.getItem(key);
+    if (preference === 'light' || preference === 'dark') mode = preference;
   } catch {
     // Theme switching still works when storage is unavailable.
   }
