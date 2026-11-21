@@ -1,0 +1,114 @@
+{
+  "environments": [
+    {
+      "title": "Lakeside Village",
+      "category": "Villages",
+      "type": "Roblox environment",
+      "renders": [
+        {
+          "file": "work/cam-01-lake-approach.webp",
+          "caption": "Lakeside approach",
+          "alt": "A lakeside settlement with wooded slopes and a bridge",
+          "width": 1400,
+          "height": 1000
+        }
+      ]
+    },
+    {
+      "title": "City District",
+      "category": "City builds",
+      "type": "Roblox city build",
+      "renders": [
+        {
+          "file": "work/city-day.webp",
+          "caption": "Isometric city view",
+          "alt": "An isometric view of city blocks, roads and trees",
+          "width": 1500,
+          "height": 1200
+        }
+      ]
+    }
+  ],
+  "models": [
+    {
+      "title": "Hulkbuster Armor",
+      "category": "Characters",
+      "type": "Roblox game character",
+      "renders": [
+        {
+          "file": "work/hulkbuster-hero.webp",
+          "caption": "Hulkbuster character",
+          "alt": "A red and gold Hulkbuster character with angular, studded armor",
+          "width": 1200,
+          "height": 1200
+        }
+      ]
+    },
+    {
+      "title": "Food Props",
+      "category": "Food",
+      "type": "Roblox props",
+      "coverStyle": "cover",
+      "renders": [
+        {
+          "file": "work/burger-preview.webp",
+          "caption": "Burger",
+          "alt": "A stylized burger with a cross-section view",
+          "width": 1200,
+          "height": 800
+        },
+        { "file": "work/chicken-preview.webp", "caption": "Chicken" },
+        { "file": "work/donut-preview.webp", "caption": "Donut" }
+      ]
+    },
+    {
+      "title": "Collectible Egg Set",
+      "category": "Eggs",
+      "type": "Roblox collectibles",
+      "renders": [
+        {
+          "file": "work/egg-mythic.webp",
+          "caption": "Mythic Egg",
+          "alt": "A glowing mythic collectible egg on a pedestal",
+          "width": 900,
+          "height": 900
+        },
+        { "file": "work/egg-common.webp", "caption": "Common Egg" },
+        { "file": "work/egg-rare.webp", "caption": "Rare Egg" },
+        { "file": "work/egg-epic.webp", "caption": "Epic Egg" },
+        { "file": "work/egg-legendary.webp", "caption": "Legendary Egg" },
+        { "file": "work/epic-frostfang-egg-only.webp", "caption": "Frostfang Egg" },
+        { "file": "work/legendary-phoenix-egg-only.webp", "caption": "Phoenix Egg" },
+        { "file": "work/mythic-celestial-dragon-egg-only.webp", "caption": "Celestial Dragon Egg" },
+        { "file": "work/neon-rift-egg-transparent.webp", "caption": "Neon Rift Egg" }
+      ]
+    },
+    {
+      "title": "Stud-Style Food",
+      "category": "Food",
+      "type": "Roblox food props",
+      "coverStyle": "cutout",
+      "renders": [
+        {
+          "file": "work/stud-dragon-sushi.webp",
+          "caption": "Dragon Sushi",
+          "alt": "A stud-style sushi prop shaped like a dragon",
+          "width": 700,
+          "height": 700
+        },
+        { "file": "work/stud-loaded-pizza.webp", "caption": "Loaded Pizza" },
+        { "file": "work/stud-tower-burger.webp", "caption": "Tower Burger" }
+      ]
+    },
+    {
+      "title": "Stud-Style Items",
+      "category": "Items",
+      "type": "Roblox items",
+      "coverStyle": "cutout",
+      "renders": [
+        { "file": "work/stud-shovel.webp", "caption": "Stud Shovel", "alt": "A stud-style Roblox shovel" },
+        { "file": "work/stud-poop.webp", "caption": "Stud Poop" }
+      ]
+    }
+  ]
+}

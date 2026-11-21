@@ -1,12 +1,11 @@
 /* ===========================================================================
-   Jeth Roy L. Delos Santos — portfolio
-   No libraries. The hero loads a .glb by hand, merges it into one buffer, and
-   shades it in hand-written WebGL2; everything else is plain DOM.
+   Grand Arena viewer
+   Loads and merges GLB geometry for the WebGL2 walkthrough and drawing views.
    =========================================================================== */
 (() => {
 'use strict';
 
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
@@ -356,54 +355,62 @@ function buildScene(g, bin){
   };
 }
 
-/* ── hero viewport ────────────────────────────────────────────────────── */
+/* ── arena walkthrough ───────────────────────────────────────────────── */
 
 const EXTENT = 2.4;                      // model half-footprint in world units
-const MODEL_URL = 'model/grand-arena.glb';
 
-/* Eight framings, none of them chosen by eye. The exterior three were picked by
-   measuring how much of the mesh lands inside the frustum; the interior five
-   came out of a ray-cast survey of the model — floor height sampled on a grid
-   to find the pitch (y = 0.095) and the rake, then candidate cameras scored on
-   how much of the frame they fill and how close the nearest surface sits. Every
-   interior eye is one eye-height above whatever it stands on.
-
-   `tx/ty/tz` is the point the camera orbits. Exterior views sit on the axis and
-   let the layout push them off-centre; interior views aim at a specific piece of
-   the building and stay where they are put. `inside` blends the two behaviours,
-   so a move from the concourse to the sky is one continuous shot. */
+/* The exterior cameras share framing corrections for narrow viewports. */
 const VIEWS = [
-  { name: 'Establishing', group: 'Outside', key: 'establishing',
-    note: 'The whole envelope, three-quarter, from above the approach.',
-    yaw: -0.700, pitch:  0.360, radius: 6.100, tx: 0, ty: 0.45, tz: 0, inside: 0 },
-  { name: 'Facade', group: 'Outside', key: 'facade',
-    note: 'Square to the west face — the structural rhythm reads here.',
-    yaw: -0.950, pitch:  0.110, radius: 6.500, tx: 0, ty: 0.52, tz: 0, inside: 0 },
-  { name: 'Roof plan', group: 'Outside', key: 'roof',
-    note: 'Top down. The canopy ring and the oculus over the pitch.',
-    yaw: -0.300, pitch:  0.950, radius: 7.400, tx: 0, ty: 0.30, tz: 0, inside: 0 },
-
-  { name: 'Centre spot', group: 'Inside', key: 'centre',
-    note: 'Standing on the pitch, looking at the far stand.',
-    yaw:  0.000, pitch: -0.143, radius: 2.324, tx:  0.00, ty: 0.46, tz: -2.00, inside: 1 },
-  { name: 'The stand', group: 'Inside', key: 'stand',
-    note: 'A seat on the halfway line, pitch below, roof above.',
-    yaw:  1.571, pitch:  0.151, radius: 1.608, tx: -0.15, ty: 0.10, tz:  0.00, inside: 1 },
-  { name: 'Upper tier', group: 'Inside', key: 'upper',
-    note: 'The corner of the top deck. The whole bowl in one frame.',
-    yaw:  0.785, pitch:  0.251, radius: 2.000, tx: -0.05, ty: 0.10, tz: -0.05, inside: 1 },
-  { name: 'Stair run', group: 'Inside', key: 'stair',
-    note: 'Low on the rake, looking up the steps to the concourse.',
-    yaw: -1.055, pitch: -0.341, radius: 1.183, tx:  1.95, ty: 0.60, tz:  0.00, inside: 1 },
-  { name: 'Roof canopy', group: 'Inside', key: 'canopy',
-    note: 'Head back on the pitch: the canopy underside and open sky.',
-    yaw:  0.000, pitch: -0.644, radius: 1.500, tx:  0.00, ty: 1.20, tz: -0.34, inside: 1 }
+  { name: 'Overview',
+    note: 'The stadium and canopy from above.',
+    yaw: -0.700, pitch:  0.470, radius: 7.100, tx: 0, ty: 0.17, tz: 0 },
+  { name: 'Facade',
+    note: 'The west elevation and its structural rhythm.',
+    yaw: -0.950, pitch:  0.110, radius: 6.500, tx: 0, ty: 0.52, tz: 0 },
+  { name: 'Roof',
+    note: 'The canopy ring and its opening above the pitch.',
+    yaw: -0.300, pitch:  0.950, radius: 7.400, tx: 0, ty: 0.30, tz: 0 }
 ];
 
-const BG     = [0.1412, 0.1569, 0.1725];   // --stage
-const GRID_C = [0.42, 0.46, 0.51];
+const BG     = [0.1255, 0.1294, 0.1412];   // --viewer
+const GRID_C = [0.38, 0.39, 0.42];
 const AX_X   = [0.760, 0.333, 0.306];      // --ax-x
 const AX_Z   = [0.400, 0.600, 0.780];      // --ax-z
+
+function frameTransition(canvas){
+  const frame = document.createElement('canvas');
+  frame.className = 'frame-transition';
+  frame.hidden = true;
+  frame.setAttribute('aria-hidden', 'true');
+  canvas.after(frame);
+  const context = frame.getContext('2d');
+  let motion;
+
+  function clear(){
+    motion?.cancel();
+    frame.hidden = true;
+  }
+  reduced.addEventListener?.('change', ({ matches }) => { if (matches) clear(); });
+
+  function capture(redraw, duration){
+    clear();
+    if (reduced.matches || !context || !frame.animate || !canvas.clientWidth) return;
+    const ratio = Math.min(1, 960 / canvas.width, 640 / canvas.height);
+    frame.width = Math.max(1, Math.round(canvas.width * ratio));
+    frame.height = Math.max(1, Math.round(canvas.height * ratio));
+    // WebGL can clear its back buffer after compositing, so copy a fresh draw.
+    redraw();
+    context.drawImage(canvas, 0, 0, frame.width, frame.height);
+    frame.hidden = false;
+    motion = frame.animate(
+      [{ opacity: 1 }, { opacity: 0 }],
+      { duration, easing: 'cubic-bezier(.33,.62,.32,1)' }
+    );
+    motion.addEventListener('finish', () => { frame.hidden = true; }, { once: true });
+  }
+
+  return { capture, clear };
+}
 
 async function initViewport(){
   const canvas = $('#viewport');
@@ -411,25 +418,32 @@ async function initViewport(){
   if (!canvas || !stage) return;
 
   const loader = $('#stage-load');
+  const controls = $('.camera-controls');
+  const interaction = $('.arena-interaction', stage.parentElement);
+  const stageTools = $('.stage-tools', interaction);
+  const travel = $('.stage-travel', stage);
+  const lab = stage.closest('.lab');
   const setStat = (id, v) => { const el = $('#' + id); if (el) el.textContent = v; };
   const fmt = n => n.toLocaleString('en-US');
   const done = ok => {
-    if (loader) loader.classList.add('is-done');
-    stage.classList.add(ok ? 'is-ready' : 'is-static');
+    loader.hidden = true;
+    stage.classList.toggle('is-ready', ok);
+    lab?.classList.toggle('is-live', ok);
+    controls.disabled = !ok;
+    canvas.tabIndex = ok ? 0 : -1;
+    interaction.hidden = !ok;
   };
 
+  loader.hidden = false;
   const gl = canvas.getContext('webgl2', {
     antialias: true, alpha: false, depth: true, powerPreference: 'high-performance'
   });
   if (!gl){ stageMessage('This browser has no WebGL2, so the model cannot be shown here.'); done(false); return; }
 
-  /* Load the model first: there is nothing to draw without it, and reading
-     the real byte count lets the progress bar tell the truth. It goes through
-     the shared cache so the shelf further down the page reuses this parse
-     instead of fetching and merging 3 MB a second time. */
+  // Report bytes as they arrive and share the merged geometry with drawings.
   let scene;
   try {
-    scene = await getScene(MODEL_URL, p => {
+    scene = await getScene(stage.dataset.model, p => {
       if (loader) loader.style.setProperty('--p', p.toFixed(3));
       const pct = $('#load-pct'); if (pct) pct.textContent = Math.round(p * 100) + '%';
     });
@@ -519,73 +533,42 @@ async function initViewport(){
   /* ---- camera state ---------------------------------------------------- */
   const V0 = VIEWS[0];
   const cam = { yaw: V0.yaw, pitch: V0.pitch, radius: V0.radius,
-                tx: V0.tx, ty: V0.ty, tz: V0.tz, inside: V0.inside };
-  let fit = 1, offx = -0.70, lift = 0, wide = 1;   // framing corrections from resize()
-  let build = reduced ? 1 : 0, buildT0 = 0, anim = null;
-  let clay = 0, clayTo = 0;
-  let dirty = true, queued = false, W = 1, H = 1, draws = 0;
+                tx: V0.tx, ty: V0.ty, tz: V0.tz };
+  let fit = 1, lift = 0;   // framing corrections from resize()
+  let anim = null;
+  let clay = 0, clayTo = 0, clayMotion = null;
+  let dirty = true, queued = false, W = 1, H = 1;
 
-  /* Outside you orbit a building; inside you stand in a room. The two want
-     different limits, so the clamps are blended by the same `inside` value
-     that blends the framing. */
-  const LIM = {
-    out: { rMin: 3.1, rMax: 13.0, pMin: 0.06, pMax: 1.24 },
-    in:  { rMin: 0.5, rMax: 3.4,  pMin: -1.02, pMax: 0.98 }
-  };
+  const limits = { rMin: 3.1, rMax: 13.0, pMin: 0.06, pMax: 1.24 };
   const lerp = (a, b, t) => a + (b - a) * t;
-  const limits = () => {
-    const t = cam.inside;
-    return {
-      rMin: lerp(LIM.out.rMin, LIM.in.rMin, t), rMax: lerp(LIM.out.rMax, LIM.in.rMax, t),
-      pMin: lerp(LIM.out.pMin, LIM.in.pMin, t), pMax: lerp(LIM.out.pMax, LIM.in.pMax, t)
-    };
-  };
 
   function resize(){
+    if (!stage.clientWidth || !stage.clientHeight) return;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(stage.clientWidth * dpr));
     const h = Math.max(1, Math.round(stage.clientHeight * dpr));
     if (w === W && h === H) return;
     W = w; H = h; canvas.width = w; canvas.height = h;
-    /* A fixed distance crops the building badly once the viewport goes
-       portrait, so pull back as the aspect narrows, drop the off-centre
-       framing — there is no room beside the headline on a phone — and lower
-       the look-at point, which lifts the model clear of the scrim the hero
-       text sits on. Both constants were picked by measuring how much of the
-       mesh lands in frame and how much of it ends up under that scrim.
-
-       An interior camera cannot pull back: there is a wall behind it. So it
-       widens the lens instead, which is what you would do standing there. */
+    // Pull the camera back as the frame narrows.
     const a = stage.clientWidth / Math.max(1, stage.clientHeight);
-    offx = a > 1.15 ? -0.70 : 0;
     fit  = a >= 1.30 ? 1 : 1 + (1.30 - Math.min(Math.max(a, 0.50), 1.30)) * 1.02;
-    wide = a >= 1.30 ? 1 : 1 + (1.30 - Math.min(Math.max(a, 0.50), 1.30)) * 0.42;
     lift = (fit - 1) * -0.55;
-    setStat('stat-res', `${Math.round(stage.clientWidth)}×${Math.round(stage.clientHeight)}`);
     dirty = true;
   }
 
   function viewProj(){
-    const t = cam.inside;
-    const R  = cam.radius * lerp(fit, 1, t);
-    const ox = offx * (1 - t);
-    const ly = lift * (1 - t);
-    const tgt = [cam.tx + ox, cam.ty + ly, cam.tz];
+    const R = cam.radius * fit;
+    const tgt = [cam.tx, cam.ty + lift, cam.tz];
     const eye = [
       tgt[0] + R * Math.cos(cam.pitch) * Math.sin(cam.yaw),
       tgt[1] + R * Math.sin(cam.pitch),
       tgt[2] + R * Math.cos(cam.pitch) * Math.cos(cam.yaw)
     ];
-    /* Near plane is tight because interior cameras get within 40 mm of a
-       surface at this scale; far is only 40 because the model is 4.8 across
-       and the depth buffer is better spent on the near half. */
-    const fov = 0.60 * lerp(1, wide, t);
-    return { vp: mul(perspective(fov, W / H, 0.025, 40), lookAt(eye, tgt, [0, 1, 0])), eye, tgt };
+    return { vp: mul(perspective(0.60, W / H, 0.025, 40), lookAt(eye, tgt, [0, 1, 0])), eye, tgt };
   }
 
   function draw(){
     const { vp, eye, tgt } = viewProj();
-    draws = 0;
     gl.viewport(0, 0, W, H);
     gl.clearColor(BG[0], BG[1], BG[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -596,12 +579,12 @@ async function initViewport(){
     gl.uniformMatrix4fv(mu.uVP, false, vp);
     gl.uniform3fv(mu.uBg, BG);
     gl.uniform3fv(mu.uEye, eye);
-    gl.uniform1f(mu.uBuild, build);
+    gl.uniform1f(mu.uBuild, 1);
     gl.uniform1f(mu.uTop, scene.top);
     gl.uniform1f(mu.uClay, clay);
     gl.uniform1f(mu.uAlpha, 1);
     gl.bindVertexArray(vModel);
-    gl.drawElements(gl.TRIANGLES, scene.opaqueIndices, gl.UNSIGNED_INT, 0); draws++;
+    gl.drawElements(gl.TRIANGLES, scene.opaqueIndices, gl.UNSIGNED_INT, 0);
 
     /* ground plane last of the opaque work would z-fight the model base, so
        the grid is drawn after the solid and reads through it only where the
@@ -615,16 +598,16 @@ async function initViewport(){
     gl.uniform3fv(lu.uBg, BG);
 
     gl.uniform3fv(lu.uColor, GRID_C);
-    gl.uniform1f(lu.uAlpha, 0.34 * build);
+    gl.uniform1f(lu.uAlpha, 0.23);
     gl.bindVertexArray(vGrid);
-    gl.drawArrays(gl.LINES, 0, gridPos.length / 3); draws++;
+    gl.drawArrays(gl.LINES, 0, gridPos.length / 3);
 
     gl.bindVertexArray(vAxis);
-    gl.uniform1f(lu.uAlpha, 0.62 * build);
+    gl.uniform1f(lu.uAlpha, 0.27);
     gl.uniform3fv(lu.uColor, AX_X);
-    gl.drawArrays(gl.LINES, 0, 2); draws++;
+    gl.drawArrays(gl.LINES, 0, 2);
     gl.uniform3fv(lu.uColor, AX_Z);
-    gl.drawArrays(gl.LINES, 2, 2); draws++;
+    gl.drawArrays(gl.LINES, 2, 2);
 
     /* the glass: no depth write, drawn after everything it sits in front of */
     if (scene.blendIndices){
@@ -632,50 +615,41 @@ async function initViewport(){
       gl.uniform1f(mu.uAlpha, 1);
       gl.bindVertexArray(vModel);
       gl.drawElements(gl.TRIANGLES, scene.blendIndices, gl.UNSIGNED_INT, scene.opaqueIndices * 4);
-      draws++;
     }
 
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
-    setStat('stat-draw', String(draws));
     drawGizmo(eye, tgt);
   }
 
   /* ---- animation ------------------------------------------------------- */
   const ease = p => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+  const glide = p => 1 - Math.pow(1 - p, 3);
+
+  function finishFlight(){
+    anim = null;
+    stage.classList.remove('is-travelling');
+  }
 
   function tick(now){
     queued = false;
     resize();
     let more = false;
 
-    if (buildT0 && build < 1){
-      const p = Math.min(Math.max((now - buildT0) / 1600, 0), 1);
-      build = p >= 1 ? 1 : 1 - Math.pow(1 - p, 2.4);
-      dirty = true; more = build < 1;
-    }
     if (anim){
       const p = Math.min(Math.max((now - anim.t0) / anim.dur, 0), 1);
-      const e = ease(p);
+      const e = anim.curve(p);
       for (const k of ANIM_KEYS) cam[k] = anim.from[k] + (anim.to[k] - anim.from[k]) * e;
-      if (p >= 1) anim = null; else more = true;
+      if (anim.indicate) travel?.style.setProperty('--travel', p.toFixed(3));
+      if (p >= 1) finishFlight(); else more = true;
       dirty = true;
     }
-    if (clay !== clayTo){
-      const step = 0.12 * (clayTo > clay ? 1 : -1);
-      clay = Math.abs(clayTo - clay) <= 0.12 ? clayTo : clay + step;
-      dirty = true; more = more || clay !== clayTo;
-    }
-    /* The tour is the one place the camera moves without being asked, and it
-       has to be asked for first. It holds the loop awake while it runs. */
-    if (tour.on){
-      if (!anim && now >= tour.next){
-        tour.i = (tour.i + 1) % VIEWS.length;
-        applyView(tour.i, 2000);
-        tour.next = now + 2000 + tour.dwell;
-      }
-      more = true;
+    if (clayMotion){
+      const progress = Math.min(Math.max((now - clayMotion.start) / 500, 0), 1);
+      clay = lerp(clayMotion.from, clayTo, ease(progress));
+      if (progress === 1) clayMotion = null;
+      dirty = true; more = more || !!clayMotion;
     }
     if (dirty){ draw(); dirty = false; }
     if (more) kick();
@@ -685,19 +659,28 @@ async function initViewport(){
      actually moving, which is why the page is not burning battery at rest. */
   function kick(){ if (queued) return; queued = true; requestAnimationFrame(tick); }
 
-  const ANIM_KEYS = ['yaw', 'pitch', 'radius', 'tx', 'ty', 'tz', 'inside'];
+  const ANIM_KEYS = ['yaw', 'pitch', 'radius', 'tx', 'ty', 'tz'];
 
-  function flyTo(v, ms){
+  function flyTo(v, duration, { indicate = true, curve = ease } = {}){
     const to = {};
     for (const k of ANIM_KEYS) to[k] = v[k];
-    if (reduced){ Object.assign(cam, to); dirty = true; kick(); return; }
+    if (reduced.matches){
+      Object.assign(cam, to);
+      finishFlight();
+      dirty = true;
+      kick();
+      return;
+    }
     let d = (v.yaw - cam.yaw) % (Math.PI * 2);     // always take the short way round
     if (d >  Math.PI) d -= Math.PI * 2;            // modulo, not a loop: a while
     if (d < -Math.PI) d += Math.PI * 2;            // here would hang on a huge yaw
     to.yaw = cam.yaw + d;
     const from = {};
     for (const k of ANIM_KEYS) from[k] = cam[k];
-    anim = { from, to, t0: performance.now(), dur: ms || 900 };
+    if (ANIM_KEYS.every(k => Math.abs(from[k] - to[k]) < .002)) return;
+    travel?.style.setProperty('--travel', '0');
+    stage.classList.toggle('is-travelling', indicate);
+    anim = { from, to, t0: performance.now(), dur: duration, indicate, curve };
     kick();
   }
 
@@ -706,114 +689,115 @@ async function initViewport(){
   const buttons = $$('#views [data-view]');
   const nameEl = $('#view-name');
   const noteEl = $('#view-note');
-  const tourBtn = $('#tour');
+  const caption = nameEl?.parentElement;
+  let captionMotion;
   const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
   const touched = () => { if (hint) hint.classList.add('is-gone'); };
-  const tour = { on: false, i: 0, next: 0, dwell: 2600 };
+  let currentView = 0;
 
-  /* One function every entry point goes through — buttons, keys, the tour, and
-     the links down in the work section — so the rail, the caption and the
-     camera can never disagree about which view is current. */
+  function setCaption(name, note){
+    if (nameEl?.textContent === name && noteEl?.textContent === note) return;
+    if (nameEl) nameEl.textContent = name;
+    if (noteEl) noteEl.textContent = note;
+    captionMotion?.cancel();
+    if (!reduced.matches) {
+      captionMotion = caption?.animate?.(
+        [{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }],
+        { duration: 480, easing: 'cubic-bezier(.2,.65,.25,1)' }
+      );
+    }
+  }
+
   function applyView(i, ms){
     const v = VIEWS[i];
     if (!v) return;
+    currentView = i;
     buttons.forEach(b => {
       const on = +b.dataset.view === i;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    if (nameEl) nameEl.textContent = v.name;
-    if (noteEl) noteEl.textContent = v.note;
-    flyTo(v, ms);
-  }
-
-  function stopTour(){
-    if (!tour.on) return;
-    tour.on = false;
-    if (tourBtn){
-      tourBtn.setAttribute('aria-pressed', 'false');
-      tourBtn.classList.remove('is-on');
-      tourBtn.textContent = tourBtn.dataset.play || 'Play tour';
-    }
+    setCaption(v.name, v.note);
+    flyTo(v, ms, { curve: glide });
   }
 
   /* The moment the reader drags, no preset is true any more. Saying so keeps
      the rail honest — and gives them a way back to a framed shot. */
   function clearView(){
-    if (!buttons.some(b => b.classList.contains('is-on'))) return;
+    if (currentView < 0) return;
+    currentView = -1;
     buttons.forEach(b => {
       b.classList.remove('is-on');
       b.setAttribute('aria-pressed', 'false');
     });
-    if (nameEl) nameEl.textContent = 'Free look';
-    if (noteEl) noteEl.textContent = 'Your own angle. Pick a camera to get back to a framed shot.';
+    setCaption('Free look', 'Select a camera to return to a preset view.');
   }
 
   buttons.forEach(b => b.addEventListener('click', () => {
-    stopTour();
     applyView(+b.dataset.view, 1100);
     touched();
   }));
 
-  if (tourBtn) tourBtn.addEventListener('click', () => {
-    if (tour.on){ stopTour(); return; }
-    tour.on = true;
-    tour.i = VIEWS.findIndex(v => v.name === (nameEl && nameEl.textContent));
-    if (tour.i < 0) tour.i = 0;
-    tour.next = performance.now();          // advance on the next frame
-    tourBtn.setAttribute('aria-pressed', 'true');
-    tourBtn.classList.add('is-on');
-    tourBtn.textContent = tourBtn.dataset.stop || 'Stop tour';
-    touched(); kick();
+  reduced.addEventListener?.('change', ({ matches }) => {
+    if (!matches) return;
+    if (anim) Object.assign(cam, anim.to);
+    finishFlight();
+    captionMotion?.cancel();
+    clayMotion = null;
+    clay = clayTo;
+    dirty = true;
+    kick();
   });
-
-  /* Anything on the page can ask for a view by name: the work section uses
-     this to jump the camera to the shot it is describing. The viewport is at
-     the top of the page, so scroll back to it first — otherwise the click
-     re-aims a camera the reader cannot see. The move is timed to land as the
-     scroll finishes rather than playing out off-screen. */
-  $$('[data-goto]').forEach(a => a.addEventListener('click', () => {
-    const i = VIEWS.findIndex(v => v.key === a.dataset.goto);
-    if (i < 0) return;
-    stopTour();
-    const away = stage.getBoundingClientRect().bottom < window.innerHeight * 0.5;
-    if (away){
-      stage.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-      canvas.focus({ preventScroll: true });
-    }
-    const run = () => { applyView(i, 1400); touched(); };
-    if (away && !reduced) setTimeout(run, 420); else run();
-  }));
 
   const clayBtn = $('#clay');
   if (clayBtn) clayBtn.addEventListener('click', () => {
     clayTo = clayTo ? 0 : 1;
     clayBtn.setAttribute('aria-pressed', clayTo ? 'true' : 'false');
     clayBtn.classList.toggle('is-on', !!clayTo);
+    if (reduced.matches) {
+      clayMotion = null;
+      clay = clayTo;
+      dirty = true;
+    } else {
+      clayMotion = { from: clay, start: performance.now() };
+    }
     kick();
   });
 
   const orbit = (dx, dy) => {
-    const L = limits();
+    const L = limits;
     cam.yaw   -= dx * 0.0055;
     cam.pitch  = clamp(cam.pitch + dy * 0.0040, L.pMin, L.pMax);
-    anim = null; stopTour(); clearView(); dirty = true; kick();
+    finishFlight(); clearView(); dirty = true; kick();
   };
-  const dolly = f => {
-    const L = limits();
-    cam.radius = clamp(cam.radius * f, L.rMin, L.rMax);
-    anim = null; stopTour(); clearView(); dirty = true; kick();
+  const dolly = (f, smooth = false) => {
+    const L = limits;
+    const radius = clamp(cam.radius * f, L.rMin, L.rMax);
+    clearView();
+    if (smooth) {
+      flyTo({ ...cam, radius }, 420, { indicate: false, curve: glide });
+    } else {
+      cam.radius = radius;
+      finishFlight(); dirty = true; kick();
+    }
   };
-
-  /* One finger orbits and still lets the page scroll vertically; two fingers
-     pinch to dolly, which no browser gesture is competing for. Wheel is left
-     alone on purpose — a full-height hero that eats the scroll wheel is a
-     trap, and the camera rail covers framing anyway. */
+  if (stageTools) $$('[data-arena-zoom]', stageTools).forEach(button => {
+    button.addEventListener('click', () => {
+      dolly(button.dataset.arenaZoom === 'in' ? .88 : 1.14, true);
+      touched();
+    });
+  });
+  $('[data-arena-reset]', stageTools || stage)?.addEventListener('click', () => {
+    applyView(0, 1020);
+    touched();
+  });
+  // Keep vertical touch scrolling and wheel scrolling available over the canvas.
   const pointers = new Map();
   let last = null, pinch = 0;
   canvas.style.touchAction = 'pan-y';
 
   canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
     if (pointers.size === 1) last = { x: e.clientX, y: e.clientY };
@@ -847,22 +831,19 @@ async function initViewport(){
     const step = e.shiftKey ? 48 : 18;
     const map = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (map[e.key]){ orbit(map[e.key][0], map[e.key][1]); touched(); e.preventDefault(); return; }
-    if (e.key === '+' || e.key === '='){ dolly(0.88); e.preventDefault(); }
-    else if (e.key === '-' || e.key === '_'){ dolly(1.14); e.preventDefault(); }
-    else if (e.key === 't' || e.key === 'T'){ tourBtn && tourBtn.click(); e.preventDefault(); }
+    if (e.key === '+' || e.key === '='){ dolly(0.88, true); touched(); e.preventDefault(); }
+    else if (e.key === '-' || e.key === '_'){ dolly(1.14, true); touched(); e.preventDefault(); }
     else if (e.key >= '1' && e.key <= '9' && +e.key <= VIEWS.length){
-      stopTour(); applyView(+e.key - 1, 1100); touched(); e.preventDefault();
+      applyView(+e.key - 1, 1100); touched(); e.preventDefault();
     }
   });
-
-  if (hint) setTimeout(touched, 8000);
 
   /* ---- axis gizmo: a real widget, it reads the live camera --------------- */
   const gz = $('#gizmo');
   const gctx = gz ? gz.getContext('2d') : null;
   const AXES = [
     { v: [1, 0, 0], c: '#C2554E', label: 'X' },
-    { v: [0, 1, 0], c: '#8AA85E', label: 'Y' },
+    { v: [0, 1, 0], c: '#D7D7DA', label: 'Y' },
     { v: [0, 0, 1], c: '#6699C7', label: 'Z' }
   ];
 
@@ -905,11 +886,11 @@ async function initViewport(){
         gctx.fillStyle = p.c; gctx.fill();
         gctx.globalAlpha = 1;
         gctx.fillStyle = '#17191C';
-        gctx.font = `500 ${Math.round(size * 0.078)}px 'IBM Plex Mono', monospace`;
+        gctx.font = `500 ${Math.round(size * 0.12)}px monospace`;
         gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
         gctx.fillText(p.label, p.x, p.y + 0.5);
       } else {
-        gctx.fillStyle = '#24282C'; gctx.fill();
+        gctx.fillStyle = '#202124'; gctx.fill();
         gctx.strokeStyle = p.c; gctx.lineWidth = 1.4; gctx.stroke(); gctx.lineWidth = 1.6;
       }
     }
@@ -917,27 +898,30 @@ async function initViewport(){
   }
 
   /* ---- go -------------------------------------------------------------- */
-  addEventListener('resize', () => { dirty = true; kick(); });
-  resize();
-  done(true);
-
-  /* The one orchestrated moment on the page: the building resolves from the
-     ground up while the camera settles into the establishing view. After
-     this the loop idles and motion only ever answers something you did —
-     including the tour, which has to be started before it will run. */
-  if (nameEl) nameEl.textContent = VIEWS[0].name;
-  if (noteEl) noteEl.textContent = VIEWS[0].note;
-  if (reduced){
-    build = 1; dirty = true; kick();
-  } else {
-    Object.assign(cam, {
-      yaw: VIEWS[0].yaw - 0.42, pitch: VIEWS[0].pitch + 0.26,
-      radius: VIEWS[0].radius * 1.22,
-      tx: VIEWS[0].tx, ty: VIEWS[0].ty, tz: VIEWS[0].tz, inside: 0
-    });
-    buildT0 = performance.now();
-    flyTo(VIEWS[0], 2100);
-  }
+  const invalidate = () => { dirty = true; kick(); };
+  if ('ResizeObserver' in window) new ResizeObserver(invalidate).observe(stage);
+  else addEventListener('resize', invalidate, { passive: true });
+  // Keep the poster in place until the staged opening is visible on screen.
+  const enter = () => {
+    if (!reduced.matches) {
+      Object.assign(cam, {
+        yaw: V0.yaw - .79, pitch: V0.pitch + .29, radius: V0.radius * 1.31
+      });
+      flyTo(V0, 2130, { curve: glide });
+    }
+    setCaption(V0.name, V0.note);
+    resize();
+    draw();
+    done(true);
+  };
+  loader.hidden = true;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry], observer) => {
+      if (entry.intersectionRatio < .26) return;
+      observer.disconnect();
+      enter();
+    }, { rootMargin: '0px 0px -24px 0px', threshold: .26 }).observe(stage);
+  } else enter();
 }
 
 /* Streamed so the progress bar reads real bytes rather than a fake timer.
@@ -987,7 +971,7 @@ async function loadModel(url, onProgress){
   return [json, bin, buf.byteLength];
 }
 
-/* One fetch and one merge per file, however many viewports want it. The hero
+/* One fetch and one merge per file, however many viewports want it. The walkthrough
    and the shelf both show the arena, and 3 MB is worth going out of the way
    not to do twice. The entry is the promise, not the result, so a second
    caller that arrives mid-download waits on the first rather than starting
@@ -1000,6 +984,9 @@ function getScene(url, onProgress = () => {}){
       const s = buildScene(json, bin);
       s.bytes = bytes;
       return s;
+    }).catch(error => {
+      sceneCache.delete(url);
+      throw error;
     }));
   }
   return sceneCache.get(url);
@@ -1032,8 +1019,8 @@ function stageMessage(text){
    which of the three spans fills the frame across and up: a plan is X by Z, a
    front elevation is X by Y, a side elevation is Z by Y. */
 const PLANES = {
-  plan:  { eye: [0, 1, 0], up: [0, 0, -1], wi: 0, hi: 2, grid: true,
-           cap: 'Plan — looking straight down' },
+  plan:  { eye: [0, 1, 0], up: [0, 0, -1], wi: 0, hi: 2, grid: true, section: .66, clay: .48,
+           cap: 'Cutaway plan · Seating and pitch below the canopy' },
   front: { eye: [0, 0, 1], up: [0, 1, 0],  wi: 0, hi: 1, grid: false,
            cap: 'Front elevation — square on, no perspective' },
   side:  { eye: [1, 0, 0], up: [0, 1, 0],  wi: 2, hi: 1, grid: false,
@@ -1046,24 +1033,7 @@ const CAP_3D = 'Perspective — drag it to turn';
    a wide shot feel like a photograph rather than a study. */
 const FOV_3D = 0.52;
 
-function initShelf(){
-  const pieces = $$('#models .piece');
-  if (!pieces.length) return;
-  /* A viewport well below the fold should not cost anything until it is
-     nearly on screen. 500px of margin means it is usually ready by the time
-     it arrives rather than loading in front of you. */
-  if (!('IntersectionObserver' in window)){ pieces.forEach(mountPiece); return; }
-  const io = new IntersectionObserver((entries, obs) => {
-    entries.forEach(e => {
-      if (!e.isIntersecting) return;
-      obs.unobserve(e.target);
-      mountPiece(e.target);
-    });
-  }, { rootMargin: '500px 0px' });
-  pieces.forEach(el => io.observe(el));
-}
-
-async function mountPiece(li){
+async function mountPiece(li, { cutaway = false } = {}){
   const url    = li.dataset.model;
   const canvas = $('.piece__canvas', li);
   const frame  = $('.piece__frame', li);
@@ -1172,9 +1142,12 @@ async function mountPiece(li){
 
   /* ---- state ------------------------------------------------------------ */
   let mode = '3d';
-  let yaw = 0.72, pitch = 0.34;
+  let yaw = 0.72, pitch = cutaway ? 0.62 : 0.34;
   let W = 0, H = 0, dist = rad * 3;
   let dirty = true, queued = false, alive = true;
+  let introStart = cutaway && !reduced.matches ? performance.now() : null;
+  let cut = cutaway ? PLANES.plan.section : 1;
+  const dissolve = frameTransition(canvas);
 
   const kick = () => {
     if (queued || !alive) return;
@@ -1192,7 +1165,7 @@ async function mountPiece(li){
        narrow phone the horizontal angle is the tighter of the two, so solving
        only for the vertical one would cut the ends off the building. */
     const vf = FOV_3D / 2, hf = Math.atan(Math.tan(vf) * (W / H));
-    dist = Math.max(rad / Math.sin(vf), rad / Math.sin(hf)) * 0.94;
+    dist = Math.max(rad / Math.sin(vf), rad / Math.sin(hf)) * (cutaway ? 0.78 : 0.94);
     clampPitch();          // the floor moves with the distance
     dirty = true;
   }
@@ -1221,10 +1194,9 @@ async function mountPiece(li){
 
   function draw(){
     const cam = camera();
-    /* Materials in 3D, near-clay in 2D. Not all the way to clay: a trace of
-       the emissive left in makes the neon runs read as brighter lines in the
-       drawing, which is information rather than decoration. */
-    const clay = cam.ortho ? 0.85 : 0;
+    const plane = PLANES[mode];
+    // Retain some of the court and seat colors to read the layers in plan.
+    const clay = cutaway ? 0.58 : plane ? plane.clay ?? .85 : 0;
 
     gl.viewport(0, 0, W, H);
     gl.clearColor(BG[0], BG[1], BG[2], 1);
@@ -1236,7 +1208,7 @@ async function mountPiece(li){
     gl.uniformMatrix4fv(mu.uVP, false, cam.vp);
     gl.uniform3fv(mu.uBg, BG);
     gl.uniform3fv(mu.uEye, cam.eye);
-    gl.uniform1f(mu.uBuild, 1);
+    gl.uniform1f(mu.uBuild, plane?.section ?? cut);
     gl.uniform1f(mu.uTop, scene.top);
     gl.uniform1f(mu.uClay, clay);
     gl.uniform1f(mu.uAlpha, 1);
@@ -1280,21 +1252,30 @@ async function mountPiece(li){
     gl.bindVertexArray(null);
   }
 
-  function tick(){
+  function tick(now){
     queued = false;
     if (!alive) return;
+    if (introStart !== null){
+      const t = reduced.matches || li.inert ? 1 : Math.min((now - introStart) / 940, 1);
+      const remaining = (1 - t) ** 3;
+      yaw = 0.72 + 0.42 * remaining;
+      cut = PLANES.plan.section + (1 - PLANES.plan.section) * remaining;
+      dirty = true;
+      if (t < 1) kick();
+      else introStart = null;
+    }
     resize();
     if (dirty){ dirty = false; draw(); }
   }
 
   /* ---- switching views -------------------------------------------------- */
-  /* Instant, not animated. Pressing a numpad key in a 3D application cuts to
-     the view; it does not fly you there, because the point is to compare two
-     framings of the same thing without watching the trip in between. */
   function setMode(next){
     if (!PLANES[next] && next !== '3d') return;
+    const changed = next !== mode;
+    if (changed) dissolve.capture(draw, 540);
     mode = next;
     li.dataset.mode = next === '3d' ? '3d' : '2d';
+    canvas.tabIndex = next === '3d' ? 0 : -1;
     buttons.forEach(b => {
       const on = b.dataset.mode === next;
       b.classList.toggle('is-on', on);
@@ -1318,6 +1299,8 @@ async function mountPiece(li){
   const clampPitch = () => { pitch = Math.min(Math.max(pitch, pitchFloor()), PITCH_MAX); };
   let drag = null;
   const turn = (dx, dy) => {
+    introStart = null;
+    if (cutaway) cut = PLANES.plan.section;
     yaw   -= dx * 0.0068;
     pitch += dy * 0.0052;
     clampPitch();
@@ -1340,6 +1323,7 @@ async function mountPiece(li){
     drag = null;
     li.classList.remove('is-turning');
   };
+  canvas.addEventListener('lostpointercapture', release);
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 
@@ -1372,100 +1356,136 @@ async function mountPiece(li){
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); alive = false; });
   canvas.addEventListener('webglcontextrestored', () => { alive = true; dirty = true; kick(); });
 
+  buttons.forEach(button => { button.disabled = false; });
   setMode('3d');
   li.classList.add('is-live');
   if (state) state.remove();
   kick();
+  return true;
 }
 
-/* ── pipeline wires ───────────────────────────────────────────────────── */
+/* ── lab mode and lazy loading ────────────────────────────────────────── */
 
-function initGraph(){
-  const graph = $('#graph');
-  if (!graph) return;
-  const svg = $('.graph__wires', graph);
-  const nodes = $$('.node', graph);
-  if (!svg || nodes.length < 2) return;
+function initWorkPreview(feature){
+  const toggle = $('[data-work-toggle]', feature);
+  const preview = $('.arena-feature-preview', feature);
+  const canvas = $('.piece__canvas', preview);
+  const status = $('.work-preview-status', feature);
+  let mounting;
+  let open = false;
+  let failed = false;
 
-  function route(){
-    const box = graph.getBoundingClientRect();
-    svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.innerHTML = '';
-    for (let i = 0; i < nodes.length - 1; i++){
-      const a = nodes[i].getBoundingClientRect(), b = nodes[i + 1].getBoundingClientRect();
-      const x1 = a.right - box.left, y1 = a.top - box.top + a.height * 0.5;
-      const x2 = b.left  - box.left, y2 = b.top - box.top + b.height * 0.5;
-      const dx = Math.max((x2 - x1) * 0.5, 12);
-      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      p.setAttribute('d', `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`);
-      p.dataset.pair = `${i}-${i + 1}`;
-      svg.appendChild(p);
-    }
+  function update(ready){
+    toggle.setAttribute('aria-pressed', String(open));
+    feature.classList.toggle('is-previewing', open);
+    preview.inert = !(ready && open);
+    status.textContent = failed ? 'The 3D preview is unavailable on this device.'
+      : !open ? ''
+      : ready ? 'Drag to orbit, or focus the model and use the arrow keys.'
+      : 'Loading the 3D model…';
   }
 
-  nodes.forEach((n, i) => {
-    const on = v => $$('path', svg).forEach(p => {
-      const [a, b] = p.dataset.pair.split('-').map(Number);
-      if (a === i || b === i) p.classList.toggle('is-live', v);
-    });
-    n.addEventListener('pointerenter', () => on(true));
-    n.addEventListener('pointerleave', () => on(false));
+  toggle.addEventListener('click', async event => {
+    if (failed) return;
+    open = !open;
+    update(preview.classList.contains('is-live'));
+    if (!open) return;
+    mounting ??= mountPiece(preview, { cutaway: true }).catch(() => false);
+    const ready = await mounting;
+    if (!ready){
+      failed = true;
+      open = false;
+      toggle.setAttribute('aria-disabled', 'true');
+    }
+    update(ready);
+    if (ready && open && event.detail === 0 && document.activeElement === toggle){
+      canvas.focus({ preventScroll: true });
+    }
   });
-
-  route();
-  if ('ResizeObserver' in window) new ResizeObserver(route).observe(graph);
-  else addEventListener('resize', route);
-}
-
-/* ── section tracking ─────────────────────────────────────────────────── */
-
-/* The bar floats over the viewport so the model starts at the top of the
-   screen. Once the page scrolls past the hero it needs a solid background
-   to stay readable over ordinary content. */
-function initBarShade(){
-  const bar = $('.topbar'), stage = $('.stage');
-  if (!bar || !stage || !('IntersectionObserver' in window)) return;
-  new IntersectionObserver(
-    ([e]) => bar.classList.toggle('is-stuck', !e.isIntersecting),
-    { rootMargin: '-70% 0px 0px 0px' }
-  ).observe(stage);
-}
-
-function initSpy(){
-  const tabs = $$('.tab');
-  if (!tabs.length || !('IntersectionObserver' in window)) return;
-  const map = new Map();
-  tabs.forEach(t => {
-    const href = t.getAttribute('href') || '';
-    if (!href.startsWith('#')) return;   // guard against any off-page link
-    const el = document.querySelector(href);
-    if (el) map.set(el, t);
+  canvas.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    open = false;
+    update(true);
+    toggle.focus({ preventScroll: true });
   });
-  if (!map.size) return;
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(e => {
-      const tab = map.get(e.target);
-      if (tab && e.isIntersecting){
-        tabs.forEach(t => t.classList.remove('is-current'));
-        tab.classList.add('is-current');
-      }
-    });
-  }, { rootMargin: '-45% 0px -50% 0px' });
-  map.forEach((_, el) => io.observe(el));
+  toggle.hidden = false;
 }
 
-/* ── boot ─────────────────────────────────────────────────────────────── */
+const workPreview = $('[data-work-preview]');
+if (workPreview) initWorkPreview(workPreview);
 
-function boot(){
-  initGraph();
-  initSpy();
-  initBarShade();
-  initViewport();
-  initShelf();
+const stage = $('#arena-viewer');
+const tabList = $('.lab-tabs');
+const tabs = $$('[role="tab"]', tabList);
+const panels = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
+let startedWalkthrough = false;
+let startedDrawings = false;
+let panelMotion;
+
+function startWalkthrough(){
+  if (startedWalkthrough) return;
+  startedWalkthrough = true;
+  initViewport().catch(() => {
+    $('#stage-load').hidden = true;
+    stageMessage('The interactive viewer could not start.');
+  });
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+function selectPanel(index){
+  const panel = panels[index];
+  const changed = panel.hidden;
+  tabs.forEach((tab, i) => {
+    const selected = i === index;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    panels[i].hidden = !selected;
+  });
+  tabList.dataset.activePanel = panel.id;
+  if (changed && !reduced.matches) {
+    panelMotion?.cancel();
+    panelMotion = panel.animate?.(
+      [{ opacity: .35, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 460, easing: 'cubic-bezier(.2,.65,.25,1)' }
+    );
+  }
+
+  if (index === 0){
+    startWalkthrough();
+  } else {
+    if (!startedDrawings){
+      startedDrawings = true;
+      $$('.piece', panels[index]).forEach(piece => mountPiece(piece));
+    }
+  }
+}
+
+tabs.forEach((tab, index) => {
+  const panel = panels[index];
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('aria-labelledby', tab.id);
+  tab.addEventListener('click', () => selectPanel(index));
+  tab.addEventListener('keydown', event => {
+    let next;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+    else return;
+    event.preventDefault();
+    selectPanel(next);
+    tabs[next].focus();
+  });
+});
+tabList.hidden = false;
+
+if ('IntersectionObserver' in window){
+  new IntersectionObserver(([entry], observer) => {
+    if (!entry.isIntersecting) return;
+    observer.disconnect();
+    startWalkthrough();
+  }, { rootMargin: '300px 0px' }).observe(stage);
+} else {
+  startWalkthrough();
+}
 
 })();

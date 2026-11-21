@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build resume/Jeth-Roy-Delos-Santos-Resume.pdf — the version that goes on the web.
+"""Build assets/documents/Jeth-Roy-Delos-Santos-Resume.pdf for the portfolio.
 
 Same content as the résumé Troy sends to employers directly, with three changes
 made deliberately, because this file is downloadable by anyone:
@@ -11,7 +11,7 @@ made deliberately, because this file is downloadable by anyone:
 The text is not painted over, it is simply never written, so nothing is
 recoverable with copy-paste or pdftotext.
 
-    python build-resume.py
+    python tools/build-resume.py
 """
 
 import pathlib
@@ -24,8 +24,8 @@ from reportlab.lib.units import inch
 from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether,
                                PageTemplate, Paragraph, Spacer, Table, TableStyle)
 
-HERE = pathlib.Path(__file__).parent
-OUT = HERE / "resume" / "Jeth-Roy-Delos-Santos-Resume.pdf"
+HERE = pathlib.Path(__file__).resolve().parents[1]
+OUT = HERE / "assets" / "documents" / "Jeth-Roy-Delos-Santos-Resume.pdf"
 PHOTO = HERE / "img" / "jeth-delos-santos.jpg"
 
 SERIF, BOLD = "Times-Roman", "Times-Bold"
