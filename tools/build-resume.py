@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Build assets/documents/Jeth-Roy-Delos-Santos-Resume.pdf for the portfolio.
-
-Same content as the résumé Troy sends to employers directly, with three changes
-made deliberately, because this file is downloadable by anyone:
-
-  * the mobile number is removed entirely
-  * the address reads Libon, Albay — not the Cabuyao street address
-  * the scanned signature is dropped (a published signature invites forgery)
-
-The text is not painted over, it is simply never written, so nothing is
-recoverable with copy-paste or pdftotext.
-
-    python tools/build-resume.py
-"""
+"""Build the public portfolio résumé without a phone number or signature."""
 
 import pathlib
 
@@ -51,14 +38,13 @@ S = {
     "role":    style("role", fontName=BOLD, fontSize=9.8, leading=13),
     "bullet":  style("bullet", leftIndent=22, firstLineIndent=-11, leading=12.6),
     "sub":     style("sub", leading=12.6),
-    "certify": style("certify", fontSize=9.4, leading=13),
 }
 
 
 def bullets(items, gap=1.6):
     out = []
     for it in items:
-        out.append(Paragraph("•&nbsp;&nbsp;&nbsp;" + it, S["bullet"]))
+        out.append(Paragraph("-&nbsp;&nbsp;&nbsp;" + it, S["bullet"]))
         out.append(Spacer(1, gap))
     return out
 
@@ -72,7 +58,7 @@ def rule(space_before=11, space_after=6.5):
 
 
 def section(title):
-    """Heading with a full-width rule beneath it — matches the original."""
+    """Add a section heading and rule."""
     return [KeepTogether([Spacer(1, 12), Paragraph(title, S["head"]), *rule(3.5, 7)])]
 
 
@@ -124,19 +110,14 @@ def build():
 
     story += [*section("SUMMARY")]
     story.append(Paragraph(
-        "Aspiring full-stack developer with hands-on experience in building web, mobile, "
-        "and desktop applications, as well as providing hardware and software "
-        "troubleshooting and IT system maintenance. Skilled in developing responsive web "
-        "applications using HTML, CSS, JavaScript, PHP, MySQL, React.js, Java, and C++, "
-        "with practical experience using Android Studio, NetBeans, Eclipse, and Dev-C++ "
-        "for application development. Possesses a strong foundation in user interface "
-        "design, database-driven systems, debugging, and problem-solving, with a focus on "
-        "creating functional and user-centered applications. Also experienced in technical "
-        "support, Cisco Packet Tracer, Canva, Blender, and basic IT maintenance.",
+        "IT graduate from Bicol University Polangui. Builds web applications with React, "
+        "PHP, and MySQL, and Roblox models and environments in Blender. Developed a "
+        "campus navigation system as a capstone project. Work experience includes "
+        "computer shop services, local government IT support, and an internship at Toyota Albay.",
         S["body"]))
 
     story += [*section("WORK EXPERIENCE")]
-    story.append(Paragraph("Part-Time IT Assistant – Local Government Unit (LGU) | 2025", S["role"]))
+    story.append(Paragraph("Part-Time IT Assistant - Local Government Unit (LGU) | 2025", S["role"]))
     story.append(Spacer(1, 3))
     story += bullets([
         "Provided basic IT support, including printing, scanning, and document processing.",
@@ -144,7 +125,7 @@ def build():
         "Performed basic hardware and software troubleshooting and minor repairs.",
     ])
     story.append(Spacer(1, 4))
-    story.append(Paragraph("Staff / Assistant EMRO Computer Shop | 2019–Present", S["role"]))
+    story.append(Paragraph("Staff / Assistant EMRO Computer Shop | 2019-Present", S["role"]))
     story.append(Spacer(1, 3))
     story += bullets([
         "Operated printing, scanning, photocopying, and laminating services.",
@@ -152,7 +133,7 @@ def build():
         "Assisted in selling and organizing office and school supplies.",
     ])
     story.append(Spacer(1, 4))
-    story.append(Paragraph("OJT Intern – Toyota Albay", S["role"]))
+    story.append(Paragraph("OJT Intern - Toyota Albay", S["role"]))
     story.append(Spacer(1, 3))
     story += bullets([
         "Assisted with daily IT operations and technical support during OJT at Toyota Albay.",
@@ -188,14 +169,12 @@ def build():
         ("BU Polangui Interactive Navigation System",
          "Thesis / Capstone Project",
          "<b>Tech Stack:</b> React.js, JavaScript, HTML, CSS, PHP, MySQL",
-         ["Developed a web-based system for campus navigation and information access.",
-          "Built responsive user interfaces and database-driven features.",
-          "Applied front-end and back-end integration to support practical user needs."]),
+         ["Built the interface, PHP back end, and MySQL database for a campus navigation system.",
+          "Added building search and location information."]),
         ("Student Management System Website", None,
          "<b>Tech Stack:</b> HTML, CSS, JavaScript, PHP, MySQL",
-         ["Developed login and sign-up features.",
-          "Implemented database-backed user authentication and management.",
-          "Built a responsive web interface with dynamic system functionality."]),
+         ["Built registration, login, and account management with PHP and MySQL.",
+          "Created a responsive interface for student records."]),
         ("Android Application Development Projects", None,
          "<b>Tools:</b> Android Studio, Java",
          ["Developed introductory Android applications during second year of college.",
@@ -203,8 +182,7 @@ def build():
         ("Java and C++ Programming Exercises / Mini Projects", None,
          "<b>Tools:</b> NetBeans, Eclipse, Dev-C++",
          ["Created classroom exercises and small programming projects using Java and C++.",
-          "Strengthened problem-solving, logic building, and object-oriented programming "
-          "fundamentals."]),
+          "Used object-oriented programming and debugged application logic."]),
     ]
     for i, (title, sub, stack, items) in enumerate(projects):
         block = [Paragraph(title, S["role"])]
@@ -215,7 +193,7 @@ def build():
         block += bullets(items)
         block.append(Spacer(1, 5))
         if i == 0:
-            # keep the heading with the first project so it never orphans at a page foot
+            # Keep the section heading and first project on the same page.
             story.append(KeepTogether([*section("ACADEMIC PROJECTS"), *block]))
         else:
             story.append(KeepTogether(block))
@@ -225,11 +203,11 @@ def build():
             Paragraph("Bicol University Polangui", S["sub"]),
             Paragraph("<b>Latin:</b> Cum Laude", S["sub"]),
             Paragraph("<b>Honors:</b> Dean’s Lister", S["sub"]),
-            Paragraph("2022 – 2026", S["sub"])]
-    right = [Paragraph("<b>Senior High School – Accountancy, Business, and Management</b>", S["sub"]),
+            Paragraph("2022 - 2026", S["sub"])]
+    right = [Paragraph("<b>Senior High School - Accountancy, Business, and Management</b>", S["sub"]),
              Paragraph("Libon Agro Industrial High School", S["sub"]),
              Paragraph("With Honors", S["sub"]),
-             Paragraph("2020 – 2022", S["sub"])]
+             Paragraph("2020 - 2022", S["sub"])]
     story.append(two_col(left, right, (0.5, 0.5)))
 
     story += [*section("CERTIFICATIONS")]
@@ -238,23 +216,15 @@ def build():
         "&nbsp;DICT Webinar | 2024",
         "<b>AI Essentials: Unlocking the Power of Artificial Intelligence</b> "
         "&nbsp;DICT Webinar | 2024",
-        "<b>Computer Hardware Servicing – Assemble, Repairing, Reformating, Troubleshoot</b> "
+        "<b>Computer Hardware Servicing - Assemble, Repairing, Reformating, Troubleshoot</b> "
         "&nbsp;Legacy Global Solutions (LGS) Training Seminar | 2020",
     ], gap=3)
-
-    story.append(Spacer(1, 18))
-    story.append(Paragraph(
-        "I hereby certify that the above information is true and correct to the best of my "
-        "knowledge.", S["certify"]))
-    story.append(Spacer(1, 16))
-    story.append(Paragraph("<b><u>JETH ROY L. DELOS SANTOS</u></b>", S["certify"]))
-    story.append(Paragraph("&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Applicant", S["certify"]))
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     doc = BaseDocTemplate(str(OUT), pagesize=LETTER,
                           leftMargin=MARGIN, rightMargin=MARGIN,
                           topMargin=MARGIN, bottomMargin=0.6 * inch,
-                          title="Jeth Roy L. Delos Santos — Resume",
+                          title="Jeth Roy L. Delos Santos - Resume",
                           author="Jeth Roy L. Delos Santos",
                           subject="Full-stack developer and 3D modeler",
                           creator="")

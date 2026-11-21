@@ -1,15 +1,10 @@
-/* ===========================================================================
-   Grand Arena viewer
-   Loads and merges GLB geometry for the WebGL2 walkthrough and drawing views.
-   =========================================================================== */
+/* Grand Arena WebGL2 viewer. */
 (() => {
 'use strict';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-
-/* ── minimal matrix math ──────────────────────────────────────────────── */
 
 function perspective(fovy, aspect, near, far){
   const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
@@ -21,15 +16,7 @@ function perspective(fovy, aspect, near, far){
   ]);
 }
 
-/* An orthographic box instead of a perspective frustum: parallel lines stay
-   parallel and nothing shrinks with distance, which is what makes a plan or an
-   elevation measurable. Used only by the model shelf's 2D views.
-
-   It has a second effect worth knowing about. Both fragment shaders fade the
-   image out with distance using vD, which the vertex shader sets from the
-   clip-space w. Under this matrix w is always 1, so the fog term collapses to
-   zero on its own — a drawing comes out flat and even, with no code asking for
-   it. */
+/* Orthographic views use clip-space w = 1, which disables distance fog. */
 function ortho(halfW, halfH, near, far){
   const nf = 1 / (near - far);
   return new Float32Array([
@@ -66,8 +53,6 @@ function mul(a, b){ // a * b, both column-major
   return o;
 }
 
-/* ── shaders ──────────────────────────────────────────────────────────── */
-
 const MODEL_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
@@ -93,8 +78,7 @@ uniform float uAlpha;   // pass multiplier: 1 opaque, <1 for the glass pass
 out vec4 frag;
 
 void main(){
-  /* Geometry appears from the ground up the way a scene resolves when it
-     finishes loading in a viewport, rather than fading in as a whole. */
+  /* Reveal geometry from the ground up. */
   float cut = uBuild * uTop * 1.18;
   if (vW.y > cut) discard;
 
@@ -115,8 +99,7 @@ void main(){
   lit += vec3(0.09, 0.12, 0.17) * sky * 0.62;
   lit += vec3(0.86, 0.90, 0.96) * pow(kd, 26.0) * 0.30;
 
-  /* Emissive materials are lights, not surfaces: they ignore the key light
-     and gain at grazing angles, so neon reads as a tube and not a decal. */
+  /* Emissive materials bypass diffuse lighting. */
   vec3 glow = albedo * (1.25 + 1.55 * fres);
   vec3 c = mix(lit, glow, emit);
 
@@ -150,13 +133,6 @@ void main(){
   float fog = clamp((vD - 4.0) / 9.5, 0.0, 1.0);
   frag = vec4(mix(uColor, uBg, fog * 0.85), uAlpha * vF * (1.0 - fog * 0.62));
 }`;
-
-/* ── glTF binary reader ───────────────────────────────────────────────────
-   Enough of glTF 2.0 to load one authored scene: the JSON and BIN chunks,
-   accessors behind strided buffer views, the node hierarchy, and the parts
-   of a material that survive without textures. Roughly 150 lines instead of
-   a 600 KB dependency, and the model is swappable by replacing the file.
-   ------------------------------------------------------------------------ */
 
 const GLB_MAGIC = 0x46546C67, CHUNK_JSON = 0x4E4F534A, CHUNK_BIN = 0x004E4942;
 
@@ -194,9 +170,7 @@ function readAccessor(g, bin, index){
   const packed = per * bytes;
   const stride = bv.byteStride || packed;
 
-  /* Fast path when the data is tightly packed and correctly aligned, which
-     is the usual case; otherwise walk it through a DataView so a strided or
-     odd-offset buffer view still reads correctly. */
+  /* Use DataView for strided or unaligned accessors. */
   if (stride === packed && base % bytes === 0){
     out.set(new Ctor(bin.buffer, base, a.count * per));
     return out;
@@ -210,7 +184,7 @@ function readAccessor(g, bin, index){
   return out;
 }
 
-/* node transform → column-major 4x4 */
+/* Node transform as a column-major 4x4 matrix. */
 function nodeMatrix(n){
   if (n.matrix) return n.matrix.slice();
   const t = n.translation || [0, 0, 0];
@@ -229,8 +203,7 @@ function nodeMatrix(n){
   ];
 }
 
-/* Colour and glow for one material. There are no textures in this model, so
-   every material collapses to a constant that can ride on the vertices. */
+/* Store untextured material colors on the vertices. */
 function materialOf(g, index){
   const m = (g.materials && g.materials[index]) || {};
   const pbr = m.pbrMetallicRoughness || {};
@@ -241,9 +214,7 @@ function materialOf(g, index){
   const em = [e[0] * strength, e[1] * strength, e[2] * strength];
   const peak = Math.max(em[0], em[1], em[2]);
 
-  /* A material that emits more than it reflects is treated as a light: keep
-     its hue at full saturation and let the shader decide how bright it gets,
-     which is what the emissiveStrength extension is really saying. */
+  /* Normalize emissive color; the shader controls brightness. */
   if (peak > 0.35) return {
     col: [em[0] / peak, em[1] / peak, em[2] / peak, 1],
     emit: Math.min(1, 0.45 + peak * 0.14),
@@ -257,9 +228,7 @@ function materialOf(g, index){
   };
 }
 
-/* Walk the scene, transform every primitive into world space, and merge the
-   lot into one interleaved buffer. The model arrives as 1504 separate
-   primitives; merged, it draws in two calls instead of 1504. */
+/* Merge world-space geometry into one vertex buffer and two draw passes. */
 function buildScene(g, bin){
   const parts = [];
   let vertexCount = 0, indexCount = 0;
@@ -289,8 +258,7 @@ function buildScene(g, bin){
   const scene = g.scenes[g.scene || 0];
   for (const root of scene.nodes) walk(root, null);
 
-  /* Opaque first, transparent last, so the two passes are contiguous ranges
-     of one index buffer and no per-frame sorting is needed. */
+  /* Keep opaque and transparent indices in separate contiguous ranges. */
   parts.sort((a, b) => (a.mat.blend ? 1 : 0) - (b.mat.blend ? 1 : 0));
 
   const V = new Float32Array(vertexCount * 11);    // pos3 nrm3 col4 emit1
@@ -300,9 +268,7 @@ function buildScene(g, bin){
 
   for (const p of parts){
     const m = p.m, base = v, c = p.mat.col, e = p.mat.emit;
-    /* Normals need the inverse transpose in the general case; every node in
-       this file scales uniformly, so the upper 3x3 plus a renormalise is
-       exact and much cheaper. */
+    /* Uniform node scales allow normals to use the upper 3x3 matrix. */
     for (let i = 0; i < p.count; i++){
       const x = p.pos[i * 3], y = p.pos[i * 3 + 1], z = p.pos[i * 3 + 2];
       const px = m[0] * x + m[4] * y + m[8]  * z + m[12];
@@ -333,9 +299,7 @@ function buildScene(g, bin){
     v += p.count;
   }
 
-  /* Normalise into the viewport's own units: footprint inside ±EXTENT on the
-     ground plane, base sitting exactly on y = 0, so the camera presets and
-     the grid stay valid whatever model is dropped in here later. */
+  /* Fit the footprint to +/-EXTENT and place the base at y = 0. */
   const span = Math.max(hi[0] - lo[0], hi[2] - lo[2]) || 1;
   const k = (EXTENT * 2) / span;
   const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
@@ -355,17 +319,15 @@ function buildScene(g, bin){
   };
 }
 
-/* ── arena walkthrough ───────────────────────────────────────────────── */
-
 const EXTENT = 2.4;                      // model half-footprint in world units
 
-/* The exterior cameras share framing corrections for narrow viewports. */
+/* Share camera framing adjustments across viewport sizes. */
 const VIEWS = [
   { name: 'Overview',
     note: 'The stadium and canopy from above.',
     yaw: -0.700, pitch:  0.470, radius: 7.100, tx: 0, ty: 0.17, tz: 0 },
   { name: 'Facade',
-    note: 'The west elevation and its structural rhythm.',
+    note: 'The west facade and support columns.',
     yaw: -0.950, pitch:  0.110, radius: 6.500, tx: 0, ty: 0.52, tz: 0 },
   { name: 'Roof',
     note: 'The canopy ring and its opening above the pitch.',
@@ -450,7 +412,7 @@ async function initViewport(){
   } catch (err){
     stageMessage(
       location.protocol === 'file:'
-        ? 'The model cannot load straight from the file system. Serve the folder over HTTP and it will appear.'
+        ? 'Open the site through a web server to load this model.'
         : 'The model could not be loaded.');
     done(false);
     return;
@@ -480,12 +442,12 @@ async function initViewport(){
     modelProg = program(MODEL_VS, MODEL_FS);
     lineProg  = program(LINE_VS,  LINE_FS);
   } catch (err){
-    stageMessage('The shaders would not compile on this device.');
+    stageMessage('The 3D viewer could not start on this device.');
     done(false);
     return;
   }
 
-  /* ground grid, faded radially so it has no visible edge */
+  /* Fade the grid toward its outer edge. */
   const G = 7.2, S = 0.6, SEG = 8, Y = -0.004;
   const gp = [], gf = [];
   const fade = (x, z) => Math.max(0, 1 - Math.pow(Math.hypot(x, z) / G, 1.6));
@@ -530,7 +492,6 @@ async function initViewport(){
   const mu = U(modelProg, ['uVP', 'uBg', 'uEye', 'uBuild', 'uTop', 'uClay', 'uAlpha']);
   const lu = U(lineProg,  ['uVP', 'uColor', 'uBg', 'uAlpha']);
 
-  /* ---- camera state ---------------------------------------------------- */
   const V0 = VIEWS[0];
   const cam = { yaw: V0.yaw, pitch: V0.pitch, radius: V0.radius,
                 tx: V0.tx, ty: V0.ty, tz: V0.tz };
@@ -586,9 +547,7 @@ async function initViewport(){
     gl.bindVertexArray(vModel);
     gl.drawElements(gl.TRIANGLES, scene.opaqueIndices, gl.UNSIGNED_INT, 0);
 
-    /* ground plane last of the opaque work would z-fight the model base, so
-       the grid is drawn after the solid and reads through it only where the
-       depth buffer lets it */
+    /* Draw the grid without depth writes to avoid z-fighting at the model base. */
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -609,7 +568,7 @@ async function initViewport(){
     gl.uniform3fv(lu.uColor, AX_Z);
     gl.drawArrays(gl.LINES, 2, 2);
 
-    /* the glass: no depth write, drawn after everything it sits in front of */
+    /* Draw transparent geometry last, without depth writes. */
     if (scene.blendIndices){
       gl.useProgram(modelProg);
       gl.uniform1f(mu.uAlpha, 1);
@@ -623,7 +582,6 @@ async function initViewport(){
     drawGizmo(eye, tgt);
   }
 
-  /* ---- animation ------------------------------------------------------- */
   const ease = p => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
   const glide = p => 1 - Math.pow(1 - p, 3);
 
@@ -655,8 +613,7 @@ async function initViewport(){
     if (more) kick();
   }
 
-  /* The loop idles once the build settles: it only runs while something is
-     actually moving, which is why the page is not burning battery at rest. */
+  /* Schedule frames only while the view changes. */
   function kick(){ if (queued) return; queued = true; requestAnimationFrame(tick); }
 
   const ANIM_KEYS = ['yaw', 'pitch', 'radius', 'tx', 'ty', 'tz'];
@@ -671,9 +628,9 @@ async function initViewport(){
       kick();
       return;
     }
-    let d = (v.yaw - cam.yaw) % (Math.PI * 2);     // always take the short way round
-    if (d >  Math.PI) d -= Math.PI * 2;            // modulo, not a loop: a while
-    if (d < -Math.PI) d += Math.PI * 2;            // here would hang on a huge yaw
+    let d = (v.yaw - cam.yaw) % (Math.PI * 2);     // Shortest rotation to the target angle.
+    if (d >  Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
     to.yaw = cam.yaw + d;
     const from = {};
     for (const k of ANIM_KEYS) from[k] = cam[k];
@@ -684,7 +641,6 @@ async function initViewport(){
     kick();
   }
 
-  /* ---- input ----------------------------------------------------------- */
   const hint = $('#orbit-hint');
   const buttons = $$('#views [data-view]');
   const nameEl = $('#view-name');
@@ -721,8 +677,7 @@ async function initViewport(){
     flyTo(v, ms, { curve: glide });
   }
 
-  /* The moment the reader drags, no preset is true any more. Saying so keeps
-     the rail honest — and gives them a way back to a framed shot. */
+  /* Clear the camera preset when the user rotates the model. */
   function clearView(){
     if (currentView < 0) return;
     currentView = -1;
@@ -826,7 +781,7 @@ async function initViewport(){
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 
-  /* the same camera, reachable without a mouse */
+  /* Keyboard camera controls. */
   canvas.addEventListener('keydown', e => {
     const step = e.shiftKey ? 48 : 18;
     const map = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
@@ -838,7 +793,6 @@ async function initViewport(){
     }
   });
 
-  /* ---- axis gizmo: a real widget, it reads the live camera --------------- */
   const gz = $('#gizmo');
   const gctx = gz ? gz.getContext('2d') : null;
   const AXES = [
@@ -897,7 +851,6 @@ async function initViewport(){
     gctx.globalAlpha = 1;
   }
 
-  /* ---- go -------------------------------------------------------------- */
   const invalidate = () => { dirty = true; kick(); };
   if ('ResizeObserver' in window) new ResizeObserver(invalidate).observe(stage);
   else addEventListener('resize', invalidate, { passive: true });
@@ -924,15 +877,9 @@ async function initViewport(){
   } else enter();
 }
 
-/* Streamed so the progress bar reads real bytes rather than a fake timer.
-   Resolves to [json, bin, byteLength] — the size is handed back because the
-   shelf prints it, and reading it off the response beats typing it in. */
+/* Report download progress and return [json, bin, byteLength]. */
 async function loadModel(url, onProgress){
-  /* A single-file build (see build-preview.py) drops each model into the page
-     as base64 so it also opens straight from the file system, where fetch is
-     blocked. Elements are keyed by the path they stand in for, so a page with
-     several models still picks the right one. The hosted site has no such
-     element and goes down the normal path. */
+  /* The offline preview embeds GLB files as base64, keyed by model path. */
   const inline = $$('script[data-glb]').find(s => s.getAttribute('data-glb') === url);
   if (inline){
     const b = atob(inline.textContent.trim());
@@ -971,11 +918,7 @@ async function loadModel(url, onProgress){
   return [json, bin, buf.byteLength];
 }
 
-/* One fetch and one merge per file, however many viewports want it. The walkthrough
-   and the shelf both show the arena, and 3 MB is worth going out of the way
-   not to do twice. The entry is the promise, not the result, so a second
-   caller that arrives mid-download waits on the first rather than starting
-   its own. */
+/* Cache promises so concurrent viewers share the download and merged geometry. */
 const sceneCache = new Map();
 
 function getScene(url, onProgress = () => {}){
@@ -992,10 +935,7 @@ function getScene(url, onProgress = () => {}){
   return sceneCache.get(url);
 }
 
-/* When the model cannot be shown, say why in the space it would have used.
-   This is DOM rather than canvas on purpose: a canvas can only ever hand out
-   one kind of context, so once WebGL2 has claimed it a 2D fallback is not
-   available — and the text is selectable and readable to a screen reader. */
+/* Use DOM text for errors after the canvas has acquired a WebGL context. */
 function stageMessage(text){
   const note = $('#stage-note');
   if (!note) return;
@@ -1003,34 +943,18 @@ function stageMessage(text){
   note.hidden = false;
 }
 
-/* ── the model shelf ──────────────────────────────────────────────────── */
-
-/* Every <li class="piece"> in #models gets its own small renderer. It reuses
-   the hero's shaders, glTF reader and scene builder, and none of its camera:
-   the hero is a cinema, this is a workbench.
-
-   The 2D views are the reason the section exists. Swap the perspective
-   frustum for an orthographic box, square the camera to one axis and take the
-   materials down to clay, and the same buffer becomes a plan or an elevation.
-   Nothing is exported alongside the model and left to go stale — the drawings
-   are the model, which is why they cannot disagree with it.
-
-   eye is a unit direction out from the centre of the model. wi and hi say
-   which of the three spans fills the frame across and up: a plan is X by Z, a
-   front elevation is X by Y, a side elevation is Z by Y. */
+/* Orthographic view axes: plan X/Z, front X/Y, side Z/Y. */
 const PLANES = {
   plan:  { eye: [0, 1, 0], up: [0, 0, -1], wi: 0, hi: 2, grid: true, section: .66, clay: .48,
-           cap: 'Cutaway plan · Seating and pitch below the canopy' },
+           cap: 'Cutaway plan - seating and pitch' },
   front: { eye: [0, 0, 1], up: [0, 1, 0],  wi: 0, hi: 1, grid: false,
-           cap: 'Front elevation — square on, no perspective' },
+           cap: 'Front elevation' },
   side:  { eye: [1, 0, 0], up: [0, 1, 0],  wi: 2, hi: 1, grid: false,
-           cap: 'Side elevation — square on, no perspective' }
+           cap: 'Side elevation' }
 };
-const CAP_3D = 'Perspective — drag it to turn';
+const CAP_3D = 'Perspective - drag to rotate';
 
-/* Narrower than the hero's lens. The hero is a camera you stand inside; this
-   is an object on a table, and a long lens flattens the distortion that makes
-   a wide shot feel like a photograph rather than a study. */
+/* Use a narrower field of view for the model preview. */
 const FOV_3D = 0.52;
 
 async function mountPiece(li, { cutaway = false } = {}){
@@ -1050,13 +974,13 @@ async function mountPiece(li, { cutaway = false } = {}){
   };
 
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true });
-  if (!gl) return fail('This browser has no WebGL2, so this model cannot be shown here.');
+  if (!gl) return fail('This 3D viewer requires WebGL2.');
 
   let scene;
   try { scene = await getScene(url); }
   catch (err){
     return fail(location.protocol === 'file:'
-      ? 'The model cannot load straight from the file system. Serve the folder over HTTP and it will appear.'
+      ? 'Open the site through a web server to load this model.'
       : 'This model could not be loaded.');
   }
 
@@ -1078,12 +1002,9 @@ async function mountPiece(li, { cutaway = false } = {}){
     };
     modelProg = program(MODEL_VS, MODEL_FS);
     lineProg  = program(LINE_VS,  LINE_FS);
-  } catch (err){ return fail('The shaders would not compile on this device.'); }
+  } catch (err){ return fail('The 3D viewer could not start on this device.'); }
 
-  /* ---- what shape is it, actually --------------------------------------
-     buildScene reports a height and a bounding radius, which is all the hero
-     needs. A drawing has to fit the real box, so measure it here: three spans
-     and a centre, straight off the merged buffer. */
+  /* Measure the merged bounds to fit drawing views. */
   const V = scene.vertices, ST = 44, FL = ST / 4;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < V.length; i += FL){
@@ -1097,7 +1018,6 @@ async function mountPiece(li, { cutaway = false } = {}){
   const span = [0, 1, 2].map(a => Math.max(hi[a] - lo[a], 1e-3));
   const rad  = 0.5 * Math.hypot(span[0], span[1], span[2]);
 
-  /* ---- geometry: the model, a ground grid, two axis lines --------------- */
   const G = 7.2, S = 0.6, SEG = 8, Y = -0.004;
   const gp = [], gf = [];
   const fade = (x, z) => Math.max(0, 1 - Math.pow(Math.hypot(x, z) / G, 1.6));
@@ -1140,7 +1060,6 @@ async function mountPiece(li, { cutaway = false } = {}){
   const mu = U(modelProg, ['uVP', 'uBg', 'uEye', 'uBuild', 'uTop', 'uClay', 'uAlpha']);
   const lu = U(lineProg,  ['uVP', 'uColor', 'uBg', 'uAlpha']);
 
-  /* ---- state ------------------------------------------------------------ */
   let mode = '3d';
   let yaw = 0.72, pitch = cutaway ? 0.62 : 0.34;
   let W = 0, H = 0, dist = rad * 3;
@@ -1161,9 +1080,7 @@ async function mountPiece(li, { cutaway = false } = {}){
     const h = Math.max(1, Math.round(frame.clientHeight * dpr));
     if (w === W && h === H) return;
     W = w; H = h; canvas.width = w; canvas.height = h;
-    /* Fit the whole bounding sphere whichever way the frame is shaped: on a
-       narrow phone the horizontal angle is the tighter of the two, so solving
-       only for the vertical one would cut the ends off the building. */
+    /* Fit both horizontal and vertical fields of view. */
     const vf = FOV_3D / 2, hf = Math.atan(Math.tan(vf) * (W / H));
     dist = Math.max(rad / Math.sin(vf), rad / Math.sin(hf)) * (cutaway ? 0.78 : 0.94);
     clampPitch();          // the floor moves with the distance
@@ -1223,10 +1140,7 @@ async function mountPiece(li, { cutaway = false } = {}){
     gl.uniformMatrix4fv(lu.uVP, false, cam.vp);
     gl.uniform3fv(lu.uBg, BG);
 
-    /* In an elevation the whole grid collapses onto one line, so hundreds of
-       blended segments stack up on the same pixels and the ground reads as a
-       hard black band. The two axis lines already give the ground datum and
-       the setting-out point, so elevations use those alone. */
+    /* Omit the grid in elevations to avoid overlapping line segments. */
     if (cam.grid){
       gl.uniform3fv(lu.uColor, GRID_C);
       gl.uniform1f(lu.uAlpha, cam.ortho ? 0.26 : 0.34);
@@ -1268,7 +1182,6 @@ async function mountPiece(li, { cutaway = false } = {}){
     if (dirty){ dirty = false; draw(); }
   }
 
-  /* ---- switching views -------------------------------------------------- */
   function setMode(next){
     if (!PLANES[next] && next !== '3d') return;
     const changed = next !== mode;
@@ -1286,13 +1199,7 @@ async function mountPiece(li, { cutaway = false } = {}){
   }
   buttons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
-  /* ---- orbiting --------------------------------------------------------- */
-  /* The top of the arc is fixed. The bottom is worked out from the model,
-     because a fixed angle that flatters one building puts the camera
-     underground for the next one — and looking up through the ground plane
-     at the underside of a stadium is never the shot. The floor is whichever
-     is higher: the angle at which the eye would touch the ground, or a
-     shallow dip below the centre line. */
+  /* Clamp the orbit pitch to keep the camera above the ground. */
   const PITCH_MAX = 1.30;
   const pitchFloor = () =>
     Math.max(-0.12, Math.asin(Math.min(1, Math.max(-1, (0.04 - mid[1]) / dist))));
@@ -1338,7 +1245,6 @@ async function mountPiece(li, { cutaway = false } = {}){
     e.preventDefault();
   });
 
-  /* ---- the numbers, read off the file ----------------------------------- */
   const fmt = n => n.toLocaleString('en-US');
   const size = b => b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' KB';
   const facts = { tris: fmt(scene.indices.length / 3), parts: fmt(scene.objects),
@@ -1347,7 +1253,6 @@ async function mountPiece(li, { cutaway = false } = {}){
     if (facts[el.dataset.fact] != null) el.textContent = facts[el.dataset.fact];
   });
 
-  /* ---- go --------------------------------------------------------------- */
   if ('ResizeObserver' in window){
     new ResizeObserver(() => { dirty = true; kick(); }).observe(frame);
   } else {
@@ -1363,8 +1268,6 @@ async function mountPiece(li, { cutaway = false } = {}){
   kick();
   return true;
 }
-
-/* ── lab mode and lazy loading ────────────────────────────────────────── */
 
 function initWorkPreview(feature){
   const toggle = $('[data-work-toggle]', feature);
