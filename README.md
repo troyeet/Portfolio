@@ -37,7 +37,7 @@ img/                   Source photos used by the site and résumé tooling
 tools/                 Gallery, offline preview, and PDF build scripts
 ```
 
-Deploy `index.html` with the assets it references. The portfolio uses WebP versions of the original work renders. The hero portrait and tab icon come from `img/troyeet-bw-nobg.png`. The Grand Arena cover is rendered from the same model used in the lab.
+Deploy `index.html` with the assets it references. The portfolio uses WebP versions of the original work renders. The hero portrait comes from `img/troyeet-color-nobg.png`, and the tab icon comes from `img/troyeet-bw-nobg.png`. The Grand Arena cover is rendered from the same model used in the lab.
 
 ## Adding Roblox work
 
