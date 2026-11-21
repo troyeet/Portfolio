@@ -421,4 +421,3 @@
   .lab { --stage-height: clamp(11rem, 48svh, 14.5rem); }
   .stage, .piece__frame { height: var(--stage-height); aspect-ratio: auto; }
 }
-
